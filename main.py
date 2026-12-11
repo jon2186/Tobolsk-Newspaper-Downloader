@@ -73,6 +73,28 @@ def extract_dzi_urls(issue_url):
         decoded.add(unquote(u).replace("&amp;", "&"))
     return sorted(decoded)
 
+def parse_dzi_text(text):
+    """Extract unique DZI URLs from pasted text or a downloaded dzi_urls.txt file."""
+    found = {}
+    # Accept one URL per line, copied browser output, or text containing URLs.
+    candidates = re.findall(r'https?://[^\s\"\'<>]+', text, flags=re.I)
+    for candidate in candidates:
+        candidate = candidate.rstrip(",;)]}")
+        candidate = candidate.replace("&amp;", "&")
+        try:
+            from urllib.parse import urlparse, parse_qs
+            parsed = urlparse(candidate)
+            if not parsed.hostname or not parsed.hostname.endswith("prlib.ru"):
+                continue
+            if not parsed.path.endswith("iipsrv.fcgi"):
+                continue
+            deepzoom = parse_qs(parsed.query).get("DeepZoom", [""])[0]
+            if deepzoom.lower().endswith(".tiff.dzi"):
+                found.setdefault(deepzoom, candidate)
+        except Exception:
+            continue
+    return list(found.values())
+
 def parse_dzi(dzi_url):
     root = ET.fromstring(fetch(dzi_url))
     size = root.find("{*}Size")
@@ -93,7 +115,7 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title(APP_TITLE)
-        root.geometry("790x590")
+        root.geometry("790x650")
         root.minsize(680, 500)
         self.events = queue.Queue()
         self.busy = False
@@ -111,9 +133,24 @@ class App:
         ttk.Button(row, text="Вставить пример 1894 года", command=self.insert_example).pack(side="left")
         ttk.Button(row, text="Очистить", command=lambda: self.issues.delete("1.0", "end")).pack(side="left", padx=8)
 
-        ttk.Label(root, text="Если автоматическое обнаружение не сработало, вставьте сюда DZI-ссылки (по одной на строку):").pack(anchor="w", padx=18, pady=(8, 3))
-        self.dzi_text = tk.Text(root, height=5, wrap="word")
-        self.dzi_text.pack(fill="x", padx=18)
+        ttk.Label(root, text="Список DZI-ссылок (можно вставить Ctrl+V или загрузить dzi_urls.txt):").pack(anchor="w", padx=18, pady=(8, 3))
+        dzi_frame = ttk.Frame(root)
+        dzi_frame.pack(fill="both", expand=True, padx=18)
+        self.dzi_text = tk.Text(dzi_frame, height=6, wrap="word", undo=True)
+        dzi_scroll = ttk.Scrollbar(dzi_frame, orient="vertical", command=self.dzi_text.yview)
+        self.dzi_text.configure(yscrollcommand=dzi_scroll.set)
+        self.dzi_text.pack(side="left", fill="both", expand=True)
+        dzi_scroll.pack(side="right", fill="y")
+        # Explicit clipboard shortcuts make pasting reliable on Windows.
+        self.dzi_text.bind("<Control-v>", self.paste_dzi_clipboard)
+        self.dzi_text.bind("<Control-V>", self.paste_dzi_clipboard)
+        self.dzi_text.bind("<Shift-Insert>", self.paste_dzi_clipboard)
+
+        dzi_buttons = ttk.Frame(root)
+        dzi_buttons.pack(fill="x", padx=18, pady=(5, 0))
+        ttk.Button(dzi_buttons, text="Загрузить dzi_urls.txt", command=self.load_dzi_file).pack(side="left")
+        ttk.Button(dzi_buttons, text="Вставить из буфера обмена", command=self.paste_dzi_clipboard).pack(side="left", padx=8)
+        ttk.Button(dzi_buttons, text="Очистить DZI", command=lambda: self.dzi_text.delete("1.0", "end")).pack(side="left")
 
         row2 = ttk.Frame(root)
         row2.pack(fill="x", padx=18, pady=12)
@@ -128,6 +165,35 @@ class App:
         ttk.Label(root, text="Примечание: некоторые выпуски могут требовать ручной вставки DZI-ссылок из Network/DevTools.").pack(anchor="w", padx=18, pady=8)
         root.after(150, self.poll)
 
+    def paste_dzi_clipboard(self, event=None):
+        try:
+            content = self.root.clipboard_get()
+            if content.strip():
+                self.dzi_text.insert("insert", content)
+                self.status.set("Текст вставлен из буфера обмена. При запуске повторы будут удалены.")
+        except tk.TclError:
+            messagebox.showwarning(APP_TITLE, "Буфер обмена пуст или содержит неподдерживаемые данные.")
+        return "break"
+
+    def load_dzi_file(self):
+        filename = filedialog.askopenfilename(
+            title="Выберите файл со ссылками DZI",
+            filetypes=[("Текстовые файлы", "*.txt"), ("Все файлы", "*.*")]
+        )
+        if not filename:
+            return
+        try:
+            content = Path(filename).read_text(encoding="utf-8-sig")
+            urls = parse_dzi_text(content)
+            if not urls:
+                messagebox.showwarning(APP_TITLE, "В файле не найдены подходящие адреса .tiff.dzi.")
+                return
+            self.dzi_text.delete("1.0", "end")
+            self.dzi_text.insert("1.0", "\n".join(urls))
+            self.status.set(f"Загружено уникальных DZI-ссылок: {len(urls)}")
+        except Exception as exc:
+            messagebox.showerror(APP_TITLE, f"Не удалось прочитать файл:\n{exc}")
+
     def insert_example(self):
         self.issues.delete("1.0", "end")
         self.dzi_text.delete("1.0", "end")
@@ -137,9 +203,9 @@ class App:
         if self.busy:
             return
         issue_urls = [x.strip() for x in self.issues.get("1.0", "end").splitlines() if x.strip()]
-        manual_dzi = [x.strip() for x in self.dzi_text.get("1.0", "end").splitlines() if x.strip()]
+        manual_dzi = parse_dzi_text(self.dzi_text.get("1.0", "end"))
         if not issue_urls and not manual_dzi:
-            messagebox.showwarning(APP_TITLE, "Введите хотя бы одну ссылку на выпуск или DZI-ссылку.")
+            messagebox.showwarning(APP_TITLE, "Введите ссылку на выпуск или вставьте/загрузите список DZI-ссылок.")
             return
         folder = filedialog.askdirectory(title="Куда сохранить выпуски?")
         if not folder:
