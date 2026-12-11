@@ -165,20 +165,26 @@ class App:
         root.after(150, self.poll)
 
     def paste_into(self, widget, event=None):
+    def do_paste():
         try:
-            content = self.root.clipboard_get()
-            if content:
-                widget.insert("insert", content)
-                self.status.set("Текст вставлен из буфера обмена.")
+            content = widget.clipboard_get()
         except tk.TclError:
-            self.status.set("Буфер обмена пуст или содержит неподдерживаемые данные.")
-        return "break"
+            # Windows иногда держит буфер — попробуем чуть позже
+            self.root.after(60, do_paste)
+            return
+        if content:
+            widget.insert("insert", content)
+            self.status.set("Вставлено из буфера обмена.")
+        else:
+            self.status.set("Буфер обмена пуст.")
+    do_paste()
+    return "break"
 
     def install_text_editing(self, widget):
-        # Explicit keyboard shortcuts (Windows).
-        widget.bind("<Control-v>", lambda event, w=widget: self.paste_into(w, event))
-        widget.bind("<Control-V>", lambda event, w=widget: self.paste_into(w, event))
-        widget.bind("<Shift-Insert>", lambda event, w=widget: self.paste_into(w, event))
+    widget.bind("<<Paste>>", lambda e, w=widget: self._after_paste(w))
+    widget.bind("<Shift-Insert>", lambda e, w=widget: self.paste_into(w, e))
+    # контекстное меню — тоже через нативное событие:
+    # menu.add_command(label="Вставить", command=lambda w=widget: w.event_generate("<<Paste>>"))
 
         # Native-looking right-click menu.
         menu = tk.Menu(widget, tearoff=0)
