@@ -31,4 +31,3 @@ jobs:
           name: Tobolsk_Newspaper_Downloader_Windows_x64
           path: dist/Tobolsk_Newspaper_Downloader.exe
           if-no-files-found: error
-
