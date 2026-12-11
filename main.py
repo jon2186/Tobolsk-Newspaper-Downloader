@@ -165,26 +165,54 @@ class App:
         root.after(150, self.poll)
 
     def paste_into(self, widget, event=None):
-    def do_paste():
         try:
-            content = widget.clipboard_get()
+            content = self.root.clipboard_get()
+            if content:
+                widget.insert("insert", content)
+                self.status.set("Текст вставлен из буфера обмена.")
         except tk.TclError:
-            # Windows иногда держит буфер — попробуем чуть позже
-            self.root.after(60, do_paste)
-            return
-        if content:
-            widget.insert("insert", content)
-            self.status.set("Вставлено из буфера обмена.")
-        else:
-            self.status.set("Буфер обмена пуст.")
-    do_paste()
-    return "break"
+            self.status.set("Буфер обмена пуст или содержит неподдерживаемые данные.")
+        return "break"
+
+    def focused_text_widget(self):
+        widget = self.root.focus_get()
+        if widget in (self.issues, self.dzi_text):
+            return widget
+        return None
+
+    def handle_ctrl_v(self, event=None):
+        widget = self.focused_text_widget()
+        if widget is not None:
+            return self.paste_into(widget, event)
+        return None
+
+    def handle_shift_insert(self, event=None):
+        widget = self.focused_text_widget()
+        if widget is not None:
+            return self.paste_into(widget, event)
+        return None
+
+    def handle_ctrl_v_fallback(self, event=None):
+        # Fallback for Windows layouts/Tk versions where the virtual key
+        # sequence differs: Ctrl modifier is bit 0x4 and the V key is keysym 'v'.
+        if event is None or str(getattr(event, "keysym", "")).lower() != "v":
+            return None
+        if not (getattr(event, "state", 0) & 0x4):
+            return None
+        widget = self.focused_text_widget()
+        if widget is not None:
+            return self.paste_into(widget, event)
+        return None
 
     def install_text_editing(self, widget):
-    widget.bind("<<Paste>>", lambda e, w=widget: self._after_paste(w))
-    widget.bind("<Shift-Insert>", lambda e, w=widget: self.paste_into(w, e))
-    # контекстное меню — тоже через нативное событие:
-    # menu.add_command(label="Вставить", command=lambda w=widget: w.event_generate("<<Paste>>"))
+        # Keyboard shortcuts are handled globally below because some Windows
+        # Tkinter builds do not deliver <Control-v> reliably to an individual Text.
+        if not getattr(self, "_global_paste_binding_installed", False):
+            self.root.bind_all("<Control-KeyPress-v>", self.handle_ctrl_v, add="+")
+            self.root.bind_all("<Control-KeyPress-V>", self.handle_ctrl_v, add="+")
+            self.root.bind_all("<Shift-Insert>", self.handle_shift_insert, add="+")
+            self.root.bind_all("<KeyPress>", self.handle_ctrl_v_fallback, add="+")
+            self._global_paste_binding_installed = True
 
         # Native-looking right-click menu.
         menu = tk.Menu(widget, tearoff=0)
