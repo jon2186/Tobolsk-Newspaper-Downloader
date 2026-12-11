@@ -26,3 +26,10 @@ Automatic discovery is best-effort. Some library pages build the viewer dynamica
 The 1894 example uses the 22 descriptor URLs supplied during preparation. The program was not live-tested against all other issues or all library server responses. The server may change URL structure, deny automated requests, or require a session. Use only in accordance with the library's permission and access terms.
 
 The EXE is built on GitHub Actions runners. Python and the listed libraries are installed on the GitHub runner, not on your Windows computer.
+
+
+### Вставка ссылок в Windows
+
+В обоих текстовых полях поддерживаются `Ctrl+V` и `Shift+Insert`.
+Также можно нажать правой кнопкой мыши внутри поля и выбрать «Вставить».
+Для DZI-адресов можно дополнительно использовать кнопку «Вставить из буфера обмена».

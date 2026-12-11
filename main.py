@@ -141,15 +141,14 @@ class App:
         self.dzi_text.configure(yscrollcommand=dzi_scroll.set)
         self.dzi_text.pack(side="left", fill="both", expand=True)
         dzi_scroll.pack(side="right", fill="y")
-        # Explicit clipboard shortcuts make pasting reliable on Windows.
-        self.dzi_text.bind("<Control-v>", self.paste_dzi_clipboard)
-        self.dzi_text.bind("<Control-V>", self.paste_dzi_clipboard)
-        self.dzi_text.bind("<Shift-Insert>", self.paste_dzi_clipboard)
+        # Clipboard support for both text areas: Ctrl+V, Shift+Insert and right-click menu.
+        self.install_text_editing(self.issues)
+        self.install_text_editing(self.dzi_text)
 
         dzi_buttons = ttk.Frame(root)
         dzi_buttons.pack(fill="x", padx=18, pady=(5, 0))
         ttk.Button(dzi_buttons, text="Загрузить dzi_urls.txt", command=self.load_dzi_file).pack(side="left")
-        ttk.Button(dzi_buttons, text="Вставить из буфера обмена", command=self.paste_dzi_clipboard).pack(side="left", padx=8)
+        ttk.Button(dzi_buttons, text="Вставить из буфера обмена", command=lambda: self.paste_into(self.dzi_text)).pack(side="left", padx=8)
         ttk.Button(dzi_buttons, text="Очистить DZI", command=lambda: self.dzi_text.delete("1.0", "end")).pack(side="left")
 
         row2 = ttk.Frame(root)
@@ -165,15 +164,43 @@ class App:
         ttk.Label(root, text="Примечание: некоторые выпуски могут требовать ручной вставки DZI-ссылок из Network/DevTools.").pack(anchor="w", padx=18, pady=8)
         root.after(150, self.poll)
 
-    def paste_dzi_clipboard(self, event=None):
+    def paste_into(self, widget, event=None):
         try:
             content = self.root.clipboard_get()
-            if content.strip():
-                self.dzi_text.insert("insert", content)
-                self.status.set("Текст вставлен из буфера обмена. При запуске повторы будут удалены.")
+            if content:
+                widget.insert("insert", content)
+                self.status.set("Текст вставлен из буфера обмена.")
         except tk.TclError:
-            messagebox.showwarning(APP_TITLE, "Буфер обмена пуст или содержит неподдерживаемые данные.")
+            self.status.set("Буфер обмена пуст или содержит неподдерживаемые данные.")
         return "break"
+
+    def install_text_editing(self, widget):
+        # Explicit keyboard shortcuts (Windows).
+        widget.bind("<Control-v>", lambda event, w=widget: self.paste_into(w, event))
+        widget.bind("<Control-V>", lambda event, w=widget: self.paste_into(w, event))
+        widget.bind("<Shift-Insert>", lambda event, w=widget: self.paste_into(w, event))
+
+        # Native-looking right-click menu.
+        menu = tk.Menu(widget, tearoff=0)
+        menu.add_command(label="Вырезать", command=lambda w=widget: w.event_generate("<<Cut>>"))
+        menu.add_command(label="Копировать", command=lambda w=widget: w.event_generate("<<Copy>>"))
+        menu.add_command(label="Вставить", command=lambda w=widget: self.paste_into(w))
+        menu.add_separator()
+        menu.add_command(label="Выделить всё", command=lambda w=widget: (
+            w.tag_add("sel", "1.0", "end-1c") if isinstance(w, tk.Text) else None
+        ))
+
+        def show_context_menu(event):
+            widget.focus_set()
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+            return "break"
+
+        widget.bind("<Button-3>", show_context_menu)
+        # Some touchpads send Button-2 for the secondary click.
+        widget.bind("<Button-2>", show_context_menu)
 
     def load_dzi_file(self):
         filename = filedialog.askopenfilename(
